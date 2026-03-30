@@ -1,0 +1,6 @@
+# RSS-feeds voor ingest (configureerbaar).
+feeds:
+  - name: nos-algemeen
+    url: https://feeds.nos.nl/nosnieuwsalgemeen
+  - name: nu-algemeen
+    url: https://www.nu.nl/rss/Algemeen
