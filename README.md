@@ -1,4 +1,4 @@
-# NL news → LoRA JSON extraction (hobby POC)
+# NL news → LoRA JSON extraction
 
 Open **RSS feeds** (default: NOS + NU.nl) are fetched, stored in **SQLite**, labelled against a fixed **JSON schema** (Dutch), then used for a **LoRA fine-tune** (Hugging Face + PEFT + TRL) of a small instruction model, with **evaluation** on a test set and **FastAPI** inference. If no adapter can be loaded, `POST /extract` returns **503**.
 
