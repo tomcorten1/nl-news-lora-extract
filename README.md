@@ -1,14 +1,18 @@
 # NL news → LoRA JSON extraction (hobby POC)
 
-Open **RSS-feeds** (default: NOS + NU.nl) worden opgehaald, in **SQLite** gezet, gelabeld naar een vast **JSON-schema** (Nederlands), vervolgens **LoRA fine-tune** (Hugging Face + PEFT + TRL) op een klein instructiemodel, met **evaluatie** op een testset en **FastAPI**-inference. Als er geen adapter geladen kan worden, geeft `POST /extract` **503** terug.
+Open **RSS feeds** (default: NOS + NU.nl) are fetched, stored in **SQLite**, labelled against a fixed **JSON schema** (Dutch), then used for a **LoRA fine-tune** (Hugging Face + PEFT + TRL) of a small instruction model, with **evaluation** on a test set and **FastAPI** inference. If no adapter can be loaded, `POST /extract` returns **503**.
 
-## Vereisten
+## Status
+
+The full pipeline (ingest, labelling, export, LoRA training, evaluation, API) is implemented. **Evaluation results are a TODO:** no metrics from a full-size run have been recorded in this repository yet. `nl-news-lora eval` prints the JSON parse rate, schema key match rate and per-field overlap scores; these will be added here once a run on a properly sized labelled dataset is done.
+
+## Requirements
 
 - Python 3.11+
-- Optioneel: **Ollama** voor kwalitatieve labels (`nl-news-lora label`); zonder Ollama wordt een eenvoudige rule-based fallback gebruikt.
-- Training: `pip install -e ".[train]"` (PyTorch, transformers, peft, trl). Op **Apple Silicon** wordt **MPS** gebruikt als beschikbaar.
+- Optional: **Ollama** for higher-quality labels (`nl-news-lora label`); without Ollama a simple rule-based fallback is used.
+- Training: `pip install -e ".[train]"` (PyTorch, transformers, peft, trl). On **Apple Silicon**, **MPS** is used when available.
 
-## Installatie
+## Installation
 
 ```bash
 cd nl-news-lora-extract
@@ -17,11 +21,11 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[train]"
 ```
 
-Optioneel: `export HF_TOKEN=...` voor hogere Hugging Face rate limits bij model-download.
+Optional: `export HF_TOKEN=...` for higher Hugging Face rate limits when downloading models.
 
-## Feed-config
+## Feed config
 
-[`config/feeds.yaml`](config/feeds.yaml) bevat de standaard RSS-URL’s. Pas aan indien een feed wijzigt (zie “feed health” in je eigen checks).
+[`config/feeds.yaml`](config/feeds.yaml) contains the default RSS URLs. Update it if a feed changes (see "feed health" in your own checks).
 
 ## Workflow
 
@@ -31,34 +35,34 @@ Optioneel: `export HF_TOKEN=...` voor hogere Hugging Face rate limits bij model-
 nl-news-lora ingest
 ```
 
-Schrijft naar `data/news.db` (tabel `items`, dedupe op `url`).
+Writes to `data/news.db` (table `items`, deduplicated on `url`).
 
-### 2. Labelen
+### 2. Labelling
 
-Met **Ollama** (aanbevolen voor trainbare kwaliteit; fallback bij parse-fout):
+With **Ollama** (recommended for trainable quality; falls back on parse errors):
 
 ```bash
-ollama pull llama3.2   # eenmalig; zwaarder model (bv. llama3.1:8b) geeft vaak betere labels als je RAM toelaat
-nl-news-lora label     # standaard: tot 400 ongelabelde items (zie onder)
+ollama pull llama3.2   # one-off; a heavier model (e.g. llama3.1:8b) often gives better labels if your RAM allows
+nl-news-lora label     # default: up to 400 unlabelled items (see below)
 ```
 
-Standaard is `--limit` **400**: dat is de ingestelde **minimumgrootte** om de LoRA-kwaliteit merkbaar te verbeteren ten opzichte van een smoke-run. Meer mag (`--limit 600`), mits je genoeg rijen in de database hebt.
+The default `--limit` is **400**: this is the configured **minimum size** for a noticeable improvement in LoRA quality compared to a smoke run. More is fine (`--limit 600`), as long as you have enough rows in the database.
 
-Alleen regel-gebaseerde labels (lager kwaliteit, geen taalmodel):
+Rule-based labels only (lower quality, no language model):
 
 ```bash
 nl-news-lora label --no-ollama --limit 400
 ```
 
-### 3. JSONL-export (train / val / test)
+### 3. JSONL export (train / val / test)
 
 ```bash
 nl-news-lora export
 ```
 
-Schrijft `data/processed/train.jsonl`, `val.jsonl`, `test.jsonl`.
+Writes `data/processed/train.jsonl`, `val.jsonl`, `test.jsonl`.
 
-**Snelle smoke-run zonder DB:** alleen ingebouwde minivoorbeelden:
+**Quick smoke run without a DB:** built-in mini examples only:
 
 ```bash
 nl-news-lora seed-jsonl
@@ -70,17 +74,17 @@ nl-news-lora seed-jsonl
 nl-news-lora train --epochs 2 --batch-size 2
 ```
 
-Na een grotere dataset: **2–3 epochs** en iets grotere batch (indien geheugen het toelaat) is een goed startpunt; bij overfitting `epochs` verlagen.
+With a larger dataset, **2–3 epochs** and a slightly larger batch (if memory allows) is a good starting point; lower `epochs` if you see overfitting.
 
-Adapter en tokenizer worden opgeslagen onder `artifacts/lora_adapter/`. Standaard basismodel: `Qwen/Qwen2.5-0.5B-Instruct` (via env `BASE_MODEL` te overschrijven in `.env`).
+The adapter and tokenizer are saved under `artifacts/lora_adapter/`. Default base model: `Qwen/Qwen2.5-0.5B-Instruct` (override via env `BASE_MODEL` in `.env`).
 
-### 5. Evaluatie
+### 5. Evaluation
 
 ```bash
 nl-news-lora eval
 ```
 
-Rapporteert o.a. JSON-parse rate en eenvoudige veld-overlap met de gold labels in `test.jsonl`.
+Reports, among other things, the JSON parse rate and simple field overlap with the gold labels in `test.jsonl`.
 
 ### 6. API
 
@@ -89,50 +93,50 @@ nl-news-lora serve --port 8010
 ```
 
 - `GET http://127.0.0.1:8010/health`
-- `POST http://127.0.0.1:8010/extract` met body `{"text": "Titel: ...\n\nSamenvatting: ..."}` (of vrije tekst).
+- `POST http://127.0.0.1:8010/extract` with body `{"text": "Titel: ...\n\nSamenvatting: ..."}` (or free text).
 
-Als `artifacts/lora_adapter/` ontbreekt of laden faalt: **503** met uitleg in `detail`.
+If `artifacts/lora_adapter/` is missing or fails to load: **503** with an explanation in `detail`.
 
-## JSON-schema
+## JSON schema
 
-Zie [`src/nl_news_lora/schema.py`](src/nl_news_lora/schema.py): o.a. `onderwerp`, `locatie`, `datum_iso`, `actoren`, `kern_feiten`, `categorie`.
+See [`src/nl_news_lora/schema.py`](src/nl_news_lora/schema.py): fields include `onderwerp` (topic), `locatie` (location), `datum_iso` (ISO date), `actoren` (actors), `kern_feiten` (key facts), `categorie` (category).
 
-## Kwaliteit verbeteren
+## Improving quality
 
-**Waarom:** een LoRA-adapter leert van je **trainingslabels**. Twee synthetische voorbeelden (`seed-jsonl`) zijn alleen voor rooktests; voor merkbaar betere output heb je **veel voorbeelden** en **goede JSON-labels** nodig.
+**Why:** a LoRA adapter learns from your **training labels**. The two synthetic examples (`seed-jsonl`) are only for smoke tests; for noticeably better output you need **many examples** and **good JSON labels**.
 
-| Richtlijn | Advies |
+| Guideline | Advice |
 |-----------|--------|
-| Datasetgrootte | **Minimaal ~400** gelabelde artikelen (standaard `label --limit`); **500–800** is een sterkere band als je tijd en rekenkracht hebben. |
-| Labels | Gebruik **Ollama** met een capabel model (`OLLAMA_MODEL`, bv. `llama3.2` of groter). Het label-prompt staat in [`schema.py`](src/nl_news_lora/schema.py) (`OLLAMA_LABEL_SYSTEM_PROMPT`). |
-| Feed-datums | `published_at` uit de RSS wordt meegegeven zodat `datum_iso` beter gevuld kan worden. |
-| Niet genoeg items? | Draai `ingest` vaker (nieuwe koppen in de feeds) of voeg feeds toe in `config/feeds.yaml`. |
+| Dataset size | **At least ~400** labelled articles (default `label --limit`); **500–800** is a stronger range if you have the time and compute. |
+| Labels | Use **Ollama** with a capable model (`OLLAMA_MODEL`, e.g. `llama3.2` or larger). The labelling prompt is in [`schema.py`](src/nl_news_lora/schema.py) (`OLLAMA_LABEL_SYSTEM_PROMPT`). |
+| Feed dates | `published_at` from the RSS feed is passed along so that `datum_iso` can be filled in more reliably. |
+| Not enough items? | Run `ingest` more often (new headlines appear in the feeds) or add feeds in `config/feeds.yaml`. |
 
-### Commando’s (volledige pijplijn testen)
+### Commands (test the full pipeline)
 
-Vanuit de projectmap, met venv geactiveerd en Ollama draaiend:
+From the project directory, with the venv activated and Ollama running:
 
 ```bash
-# 1) Data binnenhalen (herhaal later voor meer items)
+# 1) Fetch data (repeat later for more items)
 nl-news-lora ingest
 
-# 2) Labelen met taalmodel (400 stuks, of --limit 600)
+# 2) Label with a language model (400 items, or --limit 600)
 nl-news-lora label
 
 # 3) Train/val/test JSONL
 nl-news-lora export
 
-# 4) LoRA trainen
+# 4) Train LoRA
 nl-news-lora train --epochs 2 --batch-size 2
 
-# 5) Metrieken op testset
+# 5) Metrics on the test set
 nl-news-lora eval
 
 # 6) API
 nl-news-lora serve --port 8010
 ```
 
-**Snel testen na trainen** (zelfde artikelstructuur als bij inferentie):
+**Quick test after training** (same article structure as used at inference):
 
 ```bash
 curl -s -X POST http://127.0.0.1:8010/extract \
@@ -140,18 +144,18 @@ curl -s -X POST http://127.0.0.1:8010/extract \
   -d "{\"text\":\"Titel: Voorbeeld\\n\\nSamenvatting: Korte tekst.\"}"
 ```
 
-## Juridisch / gebruik
+## Legal / usage
 
-RSS-inhoud blijft eigendom van de uitgevers; dit project is bedoeld voor **onderzoek en portfolio**. Gebruik geen feeds voor productie zonder hun voorwaarden te respecteren.
+RSS content remains the property of the publishers; this project is intended for **research and portfolio** purposes. Do not use the feeds in production without respecting their terms.
 
-## Testen (kort)
+## Testing (short)
 
 1. `pip install -e ".[train]"`
 2. `nl-news-lora seed-jsonl`
 3. `nl-news-lora train --epochs 1 --batch-size 1`
 4. `nl-news-lora eval --limit 2`
-5. `nl-news-lora serve` en `curl -s -X POST http://127.0.0.1:8010/extract -H "Content-Type: application/json" -d '{"text":"Titel: Test\n\nSamenvatting: Korte test."}'` — antwoord bevat `extracted` (JSON) en `raw`.
+5. `nl-news-lora serve` and `curl -s -X POST http://127.0.0.1:8010/extract -H "Content-Type: application/json" -d '{"text":"Titel: Test\n\nSamenvatting: Korte test."}'` — the response contains `extracted` (JSON) and `raw`.
 
-## Licentie
+## License
 
-MIT (code). Derde partijen (nieuwsbronnen, modellen) onder hun eigen licenties.
+MIT (code). Third parties (news sources, models) are under their own licenses.
